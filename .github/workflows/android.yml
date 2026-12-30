@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      # The runner sets XDG_CONFIG_HOME, which only one of the two AVD tools follows.
+      ANDROID_AVD_HOME: /home/runner/.android/avd
       IMAGE: system-images;android-34;google_apis;x86_64
     steps:
       - uses: actions/checkout@v7
@@ -39,9 +41,16 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg
           bin="$ANDROID_HOME/cmdline-tools/latest/bin"
           (yes || true) | "$bin/sdkmanager" "$IMAGE" emulator platform-tools > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$bin/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_4a
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
+          for i in $(seq 150); do
+            [ "$(timeout 5 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && exit 0
+            kill -0 $! 2>/dev/null || break
+            sleep 2
+          done
+          tail -40 emulator.log
+          exit 1
       - run: PATH="$ANDROID_HOME/platform-tools:$PATH" node tests/android/smoke.mjs
       - uses: actions/upload-artifact@v7
         if: always()

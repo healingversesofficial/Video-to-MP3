@@ -44,6 +44,6 @@ A static site with no framework or bundler. Conversion is FFmpeg compiled to Web
 | `android/` | The same site packed into an Android app with no internet permission; raise `versionCode` for each release |
 | `scripts/build.mjs` | Copies the app, engine and fonts into `dist/` |
 
-`npm test` converts real samples to every format and needs `ffmpeg`, `ffprobe` and `python3`. `npm run test:e2e` drives the built app in Chromium and also needs Playwright.
+`npm test` converts real samples to every format and needs `ffmpeg`, `ffprobe` and `python3`. `npm run test:e2e` drives the built app in Chromium and also needs Playwright. `tests/android/smoke.mjs` uses the APK on an Android emulator; the "Android app" workflow runs it on pull requests.
 
 `@ffmpeg/core` is GPL-2.0-or-later, so distributing the built app carries that licence's terms. The Noto fonts are under the OFL.

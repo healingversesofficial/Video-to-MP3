@@ -1,0 +1,17 @@
+{
+  "name": "ڤیدیۆ بۆ دەنگ",
+  "short_name": "ڤیدیۆ بۆ دەنگ",
+  "description": "ڤیدیۆ بگۆڕە بۆ MP3 و جۆرەکانی تری فایلی دەنگی",
+  "lang": "ckb",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#d1301a",
+  "theme_color": "#d1301a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

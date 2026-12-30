@@ -5,6 +5,7 @@
 const READ_WINDOW = 4 * 1024 * 1024;
 const CHUNK = 4 * 1024 * 1024;
 const EINVAL = 28;
+const EFBIG = 22;
 
 function seek(FS, stream, offset, whence, size) {
   const position = offset + (whence === 1 ? stream.position : whence === 2 ? size : 0);
@@ -44,9 +45,11 @@ export function mountInput(FS, path, size, readSlice) {
 }
 
 // Returns a function that hands over the finished file as an array of chunks.
-export function mountOutput(FS, path) {
+// Writing past `maxBytes` fails and is reported as `tooBig`.
+export function mountOutput(FS, path, maxBytes = Infinity) {
   const chunks = [];
   let size = 0;
+  let tooBig = false;
 
   const node = FS.create(path, 0o666);
   node.contents = null;
@@ -78,6 +81,10 @@ export function mountOutput(FS, path) {
       return done;
     },
     write(stream, buffer, offset, length, position) {
+      if (position + length > maxBytes) {
+        tooBig = true;
+        throw new FS.ErrnoError(EFBIG);
+      }
       while (chunks.length * CHUNK < position + length) chunks.push(new Uint8Array(CHUNK));
       let done = 0;
       while (done < length) {
@@ -94,6 +101,6 @@ export function mountOutput(FS, path) {
   return () => {
     const last = chunks.length - 1;
     if (last >= 0) chunks[last] = chunks[last].slice(0, size - last * CHUNK);
-    return { chunks, size };
+    return { chunks, size, tooBig };
   };
 }

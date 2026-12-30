@@ -56,17 +56,17 @@
   <section id="queue" aria-labelledby="queue-title" hidden>
     <div class="queue-head">
       <h2 id="queue-title">فایلەکان</h2>
-      <button type="button" id="clear" class="quiet">لابردنی هەموو</button>
+      <button type="button" id="clear" class="quiet">هەمووی لاببە</button>
     </div>
     <ul id="items"></ul>
   </section>
 </main>
 
 <div id="bar" hidden>
-  <p id="message" role="status"></p>
+  <p id="status"><span id="message" role="status"></span> <span id="percent" dir="ltr" aria-hidden="true"></span></p>
   <div class="bar-buttons">
     <button type="button" id="save-all" class="second" hidden>هەمووی پاشەکەوت بکە (ZIP)</button>
-    <button type="button" id="convert"></button>
+    <button type="button" id="convert" data-running="false"></button>
   </div>
 </div>
 

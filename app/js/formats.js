@@ -4,6 +4,10 @@
 
 export const QUALITIES = ['normal', 'good', 'high', 'best'];
 
+// Fills late starts and gaps in the sound with silence, so that the result
+// stays in step with the video and is as long as it should be.
+const KEEP_TIMING = 'aresample=async=1:first_pts=0';
+
 const STANDARD_RATES = [128, 192, 256, 320];
 
 // Keeps mono as mono and mixes anything above stereo down to stereo: several
@@ -12,12 +16,12 @@ const STEREO = 'aformat=channel_layouts=stereo|mono';
 
 export const FORMATS = {
   mp3: {
-    label: 'MP3', ext: 'mp3', muxer: 'mp3', mime: 'audio/mpeg', hint: 'لە هەموو شوێنێک کاردەکات',
+    label: 'MP3', ext: 'mp3', muxer: 'mp3', mime: 'audio/mpeg', hint: 'لە هەموو شوێنێک کار دەکات',
     rates: STANDARD_RATES, filter: STEREO,
     args: (kbps) => ['-c:a', 'libmp3lame', '-b:a', `${kbps}k`, '-id3v2_version', '3'],
   },
   m4a: {
-    label: 'M4A', ext: 'm4a', muxer: 'ipod', mime: 'audio/mp4', hint: 'باش بۆ ئایفۆن',
+    label: 'M4A', ext: 'm4a', muxer: 'ipod', mime: 'audio/mp4', hint: 'گونجاو بۆ ئایفۆن',
     rates: STANDARD_RATES, filter: STEREO,
     args: (kbps) => ['-c:a', 'aac', '-b:a', `${kbps}k`],
   },
@@ -56,6 +60,8 @@ export const FORMATS = {
   },
   aiff: {
     label: 'AIFF', ext: 'aiff', muxer: 'aiff', mime: 'audio/aiff', hint: 'بێ پەستاندن، بۆ ماک',
+    // The sizes inside an AIFF file are 32-bit.
+    maxBytes: 0xffffffff,
     args: () => ['-c:a', 'pcm_s16be'],
   },
   ac3: {
@@ -78,7 +84,9 @@ export function buildArgs({ format, quality, start = 0, end = null, input, outpu
     '-i', input,
     ...(end !== null ? ['-t', String(end - start)] : []),
     '-vn', '-sn', '-dn', '-map_chapters', '-1',
-    ...(f.filter ? ['-af', f.filter] : []),
+    // Phones write the place a video was filmed into it. Never pass that on.
+    '-map_metadata', '-1',
+    '-af', [KEEP_TIMING, f.filter].filter(Boolean).join(','),
     ...f.args(kbpsFor(format, quality)),
     '-f', f.muxer, output,
   ];

@@ -25,7 +25,7 @@ export async function saveFile(name, blob) {
     return 'saved';
   }
   const downloads = await host;
-  if (!downloads) throw new Error('saving is unavailable in this view');
+  if (!downloads) throw Object.assign(new Error('saving is unavailable in this view'), { code: 'unavailable' });
   let filename = name;
   let data = blob;
   if (!HOST_FORMATS.test(name)) {

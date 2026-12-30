@@ -1,7 +1,7 @@
 // Downloads the conversion engine once and runs one conversion at a time.
 
 const base = new URL('../vendor/', import.meta.url);
-let compiled = null;
+let engine = null;
 
 export class ConvertError extends Error {
   constructor(code, detail = '') {
@@ -10,9 +10,23 @@ export class ConvertError extends Error {
   }
 }
 
+// Keeps the engine for offline use. The page does this and not the service
+// worker, because on a first visit the engine can start to download before the
+// service worker is in charge. The name must match ENGINE_CACHE in sw.js.
+async function keepForOffline(version, files) {
+  if (!navigator.serviceWorker || !globalThis.caches || window.claude) return;
+  const scope = new URL('../', import.meta.url).href;
+  const cache = await caches.open(`video-to-audio ${scope} engine-${version}`);
+  for (const { url, blob } of files) {
+    if (!(await cache.match(url))) await cache.put(url, new Response(blob, { headers: { 'content-type': blob.type } }));
+  }
+}
+
 async function download(onProgress) {
   let manifest;
-  const buffers = [];
+  let coreURL;
+  let coreBlob;
+  const parts = [];
   try {
     const fetchOk = async (name) => {
       const response = await fetch(new URL(name, base));
@@ -20,9 +34,12 @@ async function download(onProgress) {
       return response;
     };
     manifest = await (await fetchOk('engine.json')).json();
+    coreURL = new URL(manifest.core, base).href;
+    coreBlob = new Blob([await (await fetchOk(manifest.core)).arrayBuffer()], { type: 'text/javascript' });
     let received = 0;
     for (const part of manifest.parts) {
       const reader = (await fetchOk(part)).body.getReader();
+      const buffers = [];
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -30,16 +47,21 @@ async function download(onProgress) {
         received += value.length;
         onProgress(Math.min(1, received / manifest.size));
       }
+      parts.push({ url: new URL(part, base).href, blob: new Blob(buffers, { type: 'application/wasm' }) });
     }
     if (received !== manifest.size) throw new Error(`engine is ${received} bytes, expected ${manifest.size}`);
   } catch (error) {
     throw new ConvertError('engine-download', String(error));
   }
+  let module;
   try {
-    return await WebAssembly.compile(await new Blob(buffers).arrayBuffer());
+    module = await WebAssembly.compile(await new Blob(parts.map((p) => p.blob)).arrayBuffer());
   } catch (error) {
     throw new ConvertError('old-browser', String(error));
   }
+  keepForOffline(manifest.version, [{ url: coreURL, blob: coreBlob }, ...parts])
+    .catch((error) => console.warn('the engine was not kept for offline use:', error));
+  return { module, url: coreURL, blobURL: URL.createObjectURL(coreBlob) };
 }
 
 const listeners = new Set();
@@ -47,11 +69,11 @@ const listeners = new Set();
 // Safe to call many times; a failed download is tried again on the next call.
 export function loadEngine(onProgress = () => {}) {
   listeners.add(onProgress);
-  compiled ??= download((p) => listeners.forEach((fn) => fn(p))).catch((error) => {
-    compiled = null;
+  engine ??= download((p) => listeners.forEach((fn) => fn(p))).catch((error) => {
+    engine = null;
     throw error;
   });
-  return compiled.finally(() => listeners.delete(onProgress));
+  return engine.finally(() => listeners.delete(onProgress));
 }
 
 // `job` is { format, quality, start, end }. Aborting `signal` stops at once.
@@ -61,7 +83,7 @@ export async function convert(file, job, { mime, onProgress, onEngineProgress, s
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   aborted.catch(() => {});
-  const module = await Promise.race([loadEngine((p) => { if (!signal.aborted) onEngineProgress(p); }), aborted]);
+  const ready = await Promise.race([loadEngine((p) => { if (!signal.aborted) onEngineProgress(p); }), aborted]);
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   try {
     const result = new Promise((resolve, reject) => {
@@ -75,12 +97,12 @@ export async function convert(file, job, { mime, onProgress, onEngineProgress, s
           const total = until === null ? 0 : Math.min(until, data.duration ?? until) - job.start;
           onProgress(total > 0 ? Math.min(1, data.time / total) : null);
         } else if (data.type === 'done') {
-          resolve({ blob: new Blob(data.chunks, { type: mime }), duration: data.duration });
+          resolve({ blob: new Blob(data.chunks, { type: mime }), duration: data.duration, incomplete: data.incomplete });
         } else {
           reject(new ConvertError(data.code, data.detail));
         }
       };
-      worker.postMessage({ module, file, job });
+      worker.postMessage({ engine: ready, file, job });
     });
     return await Promise.race([result, aborted]);
   } finally {

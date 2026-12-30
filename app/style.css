@@ -4,19 +4,14 @@
 @font-face{font-family:Naskh;src:url(fonts/sans-latin.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0020-00FF,U+2010-2026}
 
 :root{
-  color-scheme:light dark;
-  --bg:light-dark(#fff,#1a1113);
-  --ink:light-dark(#21131a,#f8eeea);
-  --soft:light-dark(#6d5a60,#bda9a8);
-  --line:light-dark(#d9cdcb,#4a3639);
-  --field:light-dark(#fff,#251a1c);
-  --red:light-dark(#d1301a,#a92411);
-  --red-text:light-dark(#b92712,#ff8a73);
+  color-scheme:light;
+  --bg:#fff;--ink:#21131a;--soft:#6d5a60;--line:#d9cdcb;--field:#fff;--red:#d1301a;--red-text:#b92712;
   --yellow:#ffd23f;
   --dark:#21131a;
 }
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
+/* The dark colours are written twice because light-dark() is missing on iPhones before iOS 17.5. */
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#1a1113;--ink:#f8eeea;--soft:#bda9a8;--line:#4a3639;--field:#251a1c;--red:#a92411;--red-text:#ff8a73}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#1a1113;--ink:#f8eeea;--soft:#bda9a8;--line:#4a3639;--field:#251a1c;--red:#a92411;--red-text:#ff8a73}
 
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -102,6 +97,7 @@ progress::-moz-progress-bar{background:var(--red)}
 .note.bad{color:var(--red-text);font-weight:600}
 .result{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:12px}
 .result audio{flex:1 1 240px;height:44px;max-width:100%}
+.result .warning{flex-basis:100%;margin:0;order:-1}
 .result .about{font-size:15px;font-weight:600}
 .result .buttons{display:flex;gap:8px;margin-inline-start:auto}
 .save,.share{padding:6px 18px;font-weight:700}
@@ -112,7 +108,7 @@ progress::-moz-progress-bar{background:var(--red)}
 /* Action bar */
 #bar{position:sticky;bottom:0;background:var(--dark);color:#fff;padding:12px max(20px,calc((100vw - 1120px)/2)) calc(12px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between}
 #bar :focus-visible{outline-color:#fff}
-#message{margin:0;flex:1 1 220px}
+#status{margin:0;flex:1 1 220px}
 .bar-buttons{display:flex;flex-wrap:wrap;gap:10px}
 #bar button{padding:8px 22px;font-size:17px;font-weight:700}
 #convert{background:var(--yellow);color:var(--dark)}
@@ -127,6 +123,6 @@ progress::-moz-progress-bar{background:var(--red)}
   .format-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .quality-row{grid-template-columns:repeat(2,minmax(0,1fr))}
   .bar-buttons,.bar-buttons button{flex:1 1 auto}
-  #message:empty{display:none}
+  #status:has(#message:empty){display:none}
 }
 @media(prefers-reduced-motion:reduce){.running .reel{animation:none}header{transition:none}}

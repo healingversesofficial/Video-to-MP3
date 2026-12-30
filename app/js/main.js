@@ -8,12 +8,14 @@ const QUALITY_NAMES = { normal: 'ئاسایی', good: 'باش', high: 'زۆر ب
 const ERRORS = {
   'no-audio': 'ئەم ڤیدیۆیە دەنگی تێدا نییە.',
   empty: 'لەو ماوەیەدا هیچ دەنگێک نییە. کاتی سەرەتا و کۆتایی بپشکنە.',
-  'bad-file': 'ئەم فایلە ناخوێندرێتەوە. لەوانەیە تێکچووبێت یان ڤیدیۆ نەبێت.',
+  'bad-file': 'ئەم فایلە ناخوێندرێتەوە. لەوانەیە تێکچووبێت یان ئەپەکە پشتگیری جۆرەکەی نەکات.',
+  unsupported: 'ئەپەکە پشتگیری جۆری دەنگی ئەم فایلە ناکات.',
+  'too-big': 'ئەنجامەکە بۆ AIFF زۆر گەورەیە. FLAC یان WAV هەڵبژێرە، یان ماوەیەکی کورتتر دیاری بکە.',
   unreadable: 'فایلەکە چیتر لەبەردەست نییە. لایببە و دووبارە هەڵیبژێرەوە.',
   memory: 'میمۆری ئامێرەکە بەشی ئەم فایلە ناکات. ماوەیەکی کورتتر دیاری بکە یان MP3 هەڵبژێرە.',
-  'engine-download': 'بزوێنەری گۆڕین دانەبەزی. ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵبدەرەوە.',
-  'old-browser': 'ئەم وێبگەڕە زۆر کۆنە. وێبگەڕەکەت نوێ بکەرەوە و دووبارە هەوڵبدەرەوە.',
-  failed: 'گۆڕینەکە سەرکەوتوو نەبوو. دووبارە هەوڵبدەرەوە.',
+  'engine-download': 'بزوێنەری گۆڕین دانەبەزی. ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵ بدەرەوە.',
+  'old-browser': 'ئەم وێبگەڕە زۆر کۆنە. وێبگەڕەکەت نوێ بکەرەوە و دووبارە هەوڵ بدەرەوە.',
+  failed: 'گۆڕینەکە سەرکەوتوو نەبوو. دووبارە هەوڵ بدەرەوە.',
 };
 // These would fail the same way for every other file, so the run stops there.
 const STOPS_RUN = new Set(['engine-download', 'old-browser']);
@@ -24,6 +26,7 @@ const ltr = (text) => (text ? `\u2066${text}\u2069` : '');
 const $ = (id) => document.getElementById(id);
 const items = [];
 let running = null; // while converting: { stopped }
+let buttonSwitchedAt = -Infinity;
 let nextId = 1;
 
 /* ---------- Settings, remembered between visits ---------- */
@@ -152,10 +155,13 @@ function createView(item) {
 function removeItem(item) {
   item.abort?.abort();
   item.results.forEach((r) => URL.revokeObjectURL(r.url));
+  const index = items.indexOf(item);
+  const hadFocus = item.view.root.contains(document.activeElement);
   item.view.root.remove();
-  items.splice(items.indexOf(item), 1);
-  setMessage('');
+  items.splice(index, 1);
+  if (!running) setMessage('');
   render();
+  if (hadFocus) ((items[index] ?? items[index - 1])?.view.remove ?? $('files')).focus();
 }
 
 function stopRun() {
@@ -176,7 +182,7 @@ function readTrim(item) {
   if (Number.isNaN(start)) return { problem: shape, field: 'start' };
   if (Number.isNaN(end)) return { problem: shape, field: 'end' };
   if (item.duration !== null && start !== null && start >= item.duration) {
-    return { problem: `درێژی ڤیدیۆکە تەنها ${formatTime(item.duration)}ە.`, field: 'start' };
+    return { problem: `ڤیدیۆکە لە ${ltr(formatTime(item.duration))} کۆتایی دێت. کاتێکی پێشتر بنووسە.`, field: 'start' };
   }
   if (end !== null && end <= (start ?? 0)) return { problem: 'کاتی کۆتایی دەبێت لە دوای کاتی سەرەتاوە بێت.', field: 'end' };
   return { start: start ?? 0, end };
@@ -192,22 +198,48 @@ function jobFor(item) {
 
 const alreadyDone = (item, job) => item.results.some((r) => r.key === job.key);
 
-/* ---------- Converting ---------- */
-
-async function run() {
-  const pending = items.filter((item) => {
+// Files that the current settings would still change.
+function pendingItems() {
+  return items.filter((item) => {
     const job = jobFor(item);
     return job && !alreadyDone(item, job);
   });
+}
+
+// Keeps a phone from locking during a long run. The browser drops the lock
+// whenever the page is hidden, so it is asked for again on return.
+function keepAwake() {
+  let lock = null;
+  let over = false;
+  const request = async () => {
+    if (document.visibilityState !== 'visible') return;
+    const next = await navigator.wakeLock?.request('screen').catch(() => null);
+    if (over) next?.release();
+    else lock = next;
+  };
+  document.addEventListener('visibilitychange', request);
+  request();
+  return () => {
+    over = true;
+    document.removeEventListener('visibilitychange', request);
+    lock?.release();
+  };
+}
+
+/* ---------- Converting ---------- */
+
+async function run() {
+  const pending = pendingItems();
   for (const item of pending) Object.assign(item, { state: 'waiting', progress: 0, error: null, job: jobFor(item) });
 
   const current = { stopped: false };
   running = current;
   setMessage('');
   render();
-  const wakeLock = await navigator.wakeLock?.request('screen').catch(() => null);
+  const letSleep = keepAwake();
   let converted = 0;
   let firstResult = null;
+  let stoppedBy = null;
   let failed = 0;
 
   for (const [index, item] of pending.entries()) {
@@ -220,17 +252,20 @@ async function run() {
     setMessage(`دەگۆڕدرێت${position}`);
     render();
     try {
-      const { blob, duration } = await convert(item.file, item.job, {
+      const { blob, duration, incomplete } = await convert(item.file, item.job, {
         mime: format.mime,
         signal: item.abort.signal,
-        onEngineProgress: (p) => setMessage(p < 1 ? `ئامادەکردنی بزوێنەر ${ltr(`${Math.floor(p * 100)}%`)}، تەنها بۆ جاری یەکەم` : `دەگۆڕدرێت${position}`),
+        onEngineProgress: (p) => {
+          if (p < 1) setMessage('بزوێنەرەکە ئامادە دەکرێت، تەنها بۆ جاری یەکەم', `${Math.floor(p * 100)}%`);
+          else setMessage(`دەگۆڕدرێت${position}`);
+        },
         onProgress: (p) => {
           item.progress = p;
           renderItem(item);
           renderCassette();
         },
       });
-      const row = addResult(item, blob, duration);
+      const row = addResult(item, blob, duration, incomplete);
       firstResult ??= row;
       item.state = 'done';
       converted++;
@@ -244,7 +279,7 @@ async function run() {
         item.error = ERRORS[code];
         failed++;
         if (STOPS_RUN.has(code)) {
-          setMessage('');
+          stoppedBy = item.error;
           break;
         }
       }
@@ -254,27 +289,36 @@ async function run() {
   }
 
   for (const item of items) if (item.state === 'waiting') item.state = 'idle';
-  wakeLock?.release().catch(() => {});
+  letSleep();
+  const hadFocus = document.activeElement === $('convert');
   running = null;
   if (current.stopped) setMessage('گۆڕینەکە ڕاگیرا.');
   else if (converted) setMessage(failed ? `${converted} فایل ئامادەیە، ${failed} فایل نەگۆڕدرا.` : `${converted} فایل ئامادەیە.`);
+  else if (stoppedBy) setMessage(stoppedBy);
+  else if (failed) setMessage(`${failed} فایل نەگۆڕدرا. هۆکارەکە لە لیستی فایلەکاندا نووسراوە.`);
+  else setMessage('');
   render();
   // On a phone the finished file is below the settings; bring it into view.
-  firstResult?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const target = firstResult ?? items.find((item) => item.state === 'error')?.view.root;
+  if (!current.stopped) target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  // The button is off when nothing is left to convert, which would drop focus.
+  if (hadFocus && $('convert').disabled) firstResult?.querySelector('.save').focus({ preventScroll: true });
 }
 
 $('convert').addEventListener('click', () => {
+  // The second half of a double click must not undo the first.
+  if (performance.now() - buttonSwitchedAt < 500) return;
   if (running) stopRun();
   else run();
 });
 
-function addResult(item, blob, duration) {
+function addResult(item, blob, duration, incomplete) {
   const { format, quality, key } = item.job;
   const { label, mime } = FORMATS[format];
   const name = outputName(item.file.name, format);
   const kbps = kbpsFor(format, quality);
   const url = URL.createObjectURL(blob);
-  const result = { key, name, blob, url };
+  const result = { key, name, blob, url, saved: false };
   item.results.push(result);
 
   const li = document.createElement('li');
@@ -284,6 +328,12 @@ function addResult(item, blob, duration) {
   about.textContent = [label, kbps && `${kbps} kbps`, formatTime(duration), formatSize(blob.size)].filter(Boolean).join(' · ');
   about.dir = 'ltr';
   li.append(about);
+  if (incomplete) {
+    const warning = document.createElement('p');
+    warning.className = 'note bad warning';
+    warning.textContent = `ڤیدیۆکە ناتەواوە، لەوانەیە داگرتنەکەی تەواو نەبووبێت. تەنها ${ltr(formatTime(duration))} گۆڕدرا.`;
+    li.append(warning);
+  }
 
   if (document.createElement('audio').canPlayType(mime)) {
     const audio = Object.assign(document.createElement('audio'), { controls: true, preload: 'metadata', src: url });
@@ -297,13 +347,13 @@ function addResult(item, blob, duration) {
   const file = new File([blob], name, { type: mime });
   if (canShare(file)) {
     const share = button('share', 'ناردن');
-    share.addEventListener('click', () => navigator.share({ files: [file] }).catch((error) => {
+    share.addEventListener('click', () => navigator.share({ files: [file] }).then(() => { result.saved = true; }, (error) => {
       if (error.name !== 'AbortError') setMessage('ناردنەکە سەرکەوتوو نەبوو. پاشەکەوتی بکە.');
     }));
     buttons.append(share);
   }
   const save = button('save', 'پاشەکەوتکردن');
-  save.addEventListener('click', () => withSaving(save, () => saveFile(name, blob)));
+  save.addEventListener('click', () => withSaving(save, [result], () => saveFile(name, blob)));
   buttons.append(save);
   li.append(buttons);
   item.view.results.append(li);
@@ -314,29 +364,33 @@ function button(className, text) {
   return Object.assign(document.createElement('button'), { type: 'button', className, textContent: text });
 }
 
-async function withSaving(control, action) {
+async function withSaving(control, results, action) {
   control.disabled = true;
+  if (!running) setMessage('');
   try {
-    await action();
+    if (await action() === 'saved') results.forEach((r) => { r.saved = true; });
   } catch (error) {
     console.error(error);
-    setMessage(error instanceof RangeError
-      ? 'فایلەکان پێکەوە زۆر گەورەن. یەک بە یەک پاشەکەوتیان بکە.'
-      : 'لێرە پاشەکەوت نەکرا. دووبارە هەوڵبدەرەوە.');
+    if (error instanceof RangeError) setMessage('فایلەکان پێکەوە زۆر گەورەن. یەک بە یەک پاشەکەوتیان بکە.');
+    else if (error.code === 'unavailable') setMessage('لەم پەڕەیەدا پاشەکەوتکردن کار ناکات.');
+    else setMessage('پاشەکەوت نەکرا. دووبارە هەوڵ بدەرەوە.');
   } finally {
     control.disabled = false;
   }
 }
 
 $('save-all').addEventListener('click', ({ currentTarget }) => {
-  const files = items.flatMap((item) => item.results.map(({ name, blob }) => ({ name, blob })));
-  withSaving(currentTarget, () => saveAll(files, 'audio.zip'));
+  const results = items.flatMap((item) => item.results);
+  withSaving(currentTarget, results, () => saveAll(results, 'audio.zip'));
 });
 
 /* ---------- Drawing ---------- */
 
-function setMessage(text) {
-  $('message').textContent = text;
+// `percent` changes many times a second, so it stays out of the part that
+// screen readers announce.
+function setMessage(text, percent = '') {
+  if ($('message').textContent !== text) $('message').textContent = text;
+  $('percent').textContent = percent;
 }
 
 function renderItem(item) {
@@ -355,7 +409,8 @@ function renderItem(item) {
   else view.progress.value = item.progress;
 
   const bad = trim.problem ?? (item.state === 'error' ? item.error : null);
-  const note = bad ?? (item.state === 'waiting' ? 'چاوەڕێی نۆرەیە' : '');
+  const late = running && item.state === 'idle' && item.results.length === 0;
+  const note = bad ?? (item.state === 'waiting' ? 'چاوەڕێی نۆرەیە' : late ? 'کە ئەم گۆڕینە تەواو بوو، بۆ ئەم فایلە دووبارە دوگمەی گۆڕین دابگرە.' : '');
   view.note.textContent = note;
   view.note.hidden = !note;
   view.note.classList.toggle('bad', !!bad);
@@ -363,7 +418,7 @@ function renderItem(item) {
 
 function renderCassette() {
   const item = items.find((i) => i.state === 'working');
-  const finished = !running && items.length > 0 && items.every((i) => i.state === 'done');
+  const finished = !running && items.length > 0 && pendingItems().length === 0 && items.every((i) => i.results.length > 0);
   const progress = item ? item.progress ?? 0.5 : finished ? 1 : 0;
   $('tape-left').setAttribute('r', 74 - 40 * progress);
   $('tape-right').setAttribute('r', 34 + 40 * progress);
@@ -386,19 +441,27 @@ function render() {
   items.forEach(renderItem);
   $('queue').hidden = $('bar').hidden = items.length === 0;
 
-  const pending = items.filter((item) => {
-    const job = jobFor(item);
-    return job && !alreadyDone(item, job);
-  }).length;
   const convertButton = $('convert');
-  convertButton.disabled = !running && pending === 0;
+  convertButton.disabled = !running && pendingItems().length === 0;
+  if (convertButton.dataset.running !== String(!!running)) {
+    convertButton.dataset.running = String(!!running);
+    buttonSwitchedAt = performance.now();
+  }
   convertButton.textContent = running ? 'ڕاگرتن' : `بیگۆڕە بۆ ${label}`;
   const results = items.reduce((sum, item) => sum + item.results.length, 0);
   $('save-all').hidden = !!running || results < 2;
   renderCassette();
 }
 
-addEventListener('beforeunload', (event) => { if (running) event.preventDefault(); });
+addEventListener('beforeunload', (event) => {
+  if (running || items.some((item) => item.results.some((r) => !r.saved))) event.preventDefault();
+});
+
+// Keeps the control that has keyboard focus from hiding behind the bottom bar.
+const barSize = new ResizeObserver(() => {
+  document.documentElement.style.scrollPaddingBottom = `${$('bar').offsetHeight + 12}px`;
+});
+barSize.observe($('bar'));
 
 render();
 

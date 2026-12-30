@@ -29,26 +29,28 @@ for (const family of ['kufi', 'sans']) {
 const coreJs = await readFile(join(core, 'ffmpeg-core.js'));
 const wasm = await readFile(join(core, 'ffmpeg-core.wasm'));
 const engineVersion = hash(coreJs, wasm);
-await writeFile(join(dist, 'vendor/ffmpeg-core.js'), coreJs);
+const coreName = `ffmpeg-core-${engineVersion}.js`;
+await writeFile(join(dist, 'vendor', coreName), coreJs);
 const parts = [];
 for (let at = 0; at < wasm.length; at += PART) {
   const name = `ffmpeg-core-${engineVersion}.${parts.length}.wasm`;
   await writeFile(join(dist, 'vendor', name), wasm.subarray(at, at + PART));
   parts.push(name);
 }
-await writeFile(join(dist, 'vendor/engine.json'), JSON.stringify({ size: wasm.length, parts }));
+await writeFile(join(dist, 'vendor/engine.json'), JSON.stringify({ version: engineVersion, core: coreName, size: wasm.length, parts }));
 
-// Everything except the big engine parts is stored for offline use at once.
+// Stored for offline use at once. The engine is stored after its first use, and
+// './' already covers index.html.
 const files = (await readdir(dist, { recursive: true, withFileTypes: true }))
   .filter((entry) => entry.isFile())
   .map((entry) => relative(dist, join(entry.parentPath, entry.name)).split(sep).join('/'))
-  .filter((name) => name !== 'sw.js' && !name.endsWith('.wasm'))
+  .filter((name) => !['sw.js', 'index.html', `vendor/${coreName}`].includes(name) && !name.endsWith('.wasm'))
   .sort();
 const sw = await readFile(join(dist, 'sw.js'), 'utf8');
-const version = hash(sw, ...(await Promise.all(files.map((name) => readFile(join(dist, name))))));
+const version = hash(sw, await readFile(join(dist, 'index.html')), ...(await Promise.all(files.map((name) => readFile(join(dist, name))))));
 await writeFile(join(dist, 'sw.js'), sw
   .replace('__VERSION__', version)
   .replace('__ENGINE_VERSION__', engineVersion)
   .replace('__FILES__', JSON.stringify(['./', ...files])));
 
-console.log(`dist/ ready: ${files.length + 1 + parts.length} files, version ${version}`);
+console.log(`dist/ ready: version ${version}`);

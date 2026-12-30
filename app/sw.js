@@ -2,8 +2,10 @@
 // The build fills in the version and the file list.
 const VERSION = '__VERSION__';
 const FILES = __FILES__;
-const ENGINE_CACHE = 'engine-__ENGINE_VERSION__';
-const APP_CACHE = `app-${VERSION}`;
+// Other apps can share this address, so every name carries this app's scope.
+const PREFIX = `video-to-audio ${self.registration.scope} `;
+const APP_CACHE = `${PREFIX}app-${VERSION}`;
+const ENGINE_CACHE = `${PREFIX}engine-__ENGINE_VERSION__`; // filled by engine.js
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -16,7 +18,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     for (const name of await caches.keys()) {
-      if (name !== APP_CACHE && name !== ENGINE_CACHE) await caches.delete(name);
+      if (name.startsWith(PREFIX) && name !== APP_CACHE && name !== ENGINE_CACHE) await caches.delete(name);
     }
     await self.clients.claim();
   })());
@@ -24,19 +26,20 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== location.origin || request.headers.has('range')) return;
-  if (!url.href.startsWith(self.registration.scope)) return;
+  if (request.method !== 'GET' || request.headers.has('range')) return;
+  const { scope } = self.registration;
+  const url = request.url.replace(/[?#].*$/, '');
+  if (!url.startsWith(scope)) return;
+  // Some hosts redirect index.html to the folder, and a stored redirect cannot
+  // open a page, so both addresses get the page stored for the folder.
+  const key = request.mode === 'navigate' && url === `${scope}index.html` ? scope : url;
 
   event.respondWith((async () => {
-    const cached = await caches.match(request, { ignoreSearch: request.mode === 'navigate' });
-    if (cached) return cached;
-    const response = await fetch(request);
-    // The engine is large, so it is kept only once someone actually converts.
-    if (response.ok && url.pathname.includes('/vendor/')) {
-      const copy = response.clone();
-      event.waitUntil(caches.open(ENGINE_CACHE).then((cache) => cache.put(request, copy)).catch(() => {}));
+    for (const name of [APP_CACHE, ENGINE_CACHE]) {
+      if (!(await caches.has(name))) continue;
+      const cached = await (await caches.open(name)).match(key);
+      if (cached) return cached;
     }
-    return response;
+    return fetch(request);
   })());
 });

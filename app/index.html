@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ckb" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ڤیدیۆ بۆ دەنگ</title>
+<meta name="claude:search" content="Video to audio converter in Kurdish (Sorani). Choose video files, pick MP3, M4A, WAV, FLAC, OGG, OPUS, AAC, WMA, AIFF or AC3, optionally trim, then convert and save. A red page with a cassette tape whose reels turn as files convert. Files stay on the device. Also called video to MP3, audio extractor.">
+<meta name="description" content="ڤیدیۆ بگۆڕە بۆ MP3 و جۆرەکانی تری فایلی دەنگی، لەسەر ئامێرەکەی خۆت.">
+<meta name="theme-color" content="#d1301a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="drop">
+  <div class="intro">
+    <h1>ڤیدیۆ بکە بە دەنگ</h1>
+    <p>فایلەکانت لەسەر ئامێرەکەی خۆت دەگۆڕدرێن و بۆ هیچ شوێنێک نانێردرێن.</p>
+    <label class="pick" for="files">ڤیدیۆ هەڵبژێرە</label>
+    <input id="files" type="file" multiple accept="video/*,audio/*,.mkv,.avi,.flv,.wmv,.mov,.ts,.mts,.m2ts,.vob,.3gp,.webm,.ogv,.mpg,.mpeg,.rm,.rmvb">
+    <p class="drop-hint">یان ڤیدیۆکان ڕابکێشە بۆ ئێرە</p>
+  </div>
+  <svg id="cassette" viewBox="0 0 460 296" role="img" aria-label="کاسێتێک کە لە کاتی گۆڕیندا دەسوڕێتەوە">
+    <path class="shadow" d="M34 30h404a18 18 0 0 1 18 18v230a18 18 0 0 1-18 18H34a18 18 0 0 1-18-18V48a18 18 0 0 1 18-18z"/>
+    <rect class="shell" x="4" y="4" width="440" height="276" rx="18"/>
+    <path class="shell-edge" d="M22 6.500h404a15.500 15.500 0 0 1 15.500 15.500"/>
+    <path class="foot" d="M88 280l16-46h240l16 46z"/>
+    <g class="screw"><circle cx="22" cy="22" r="6"/><circle cx="426" cy="22" r="6"/><circle cx="22" cy="262" r="6"/><circle cx="426" cy="262" r="6"/><circle cx="224" cy="258" r="6"/></g>
+    <g class="hole"><circle cx="140" cy="260" r="7"/><circle cx="308" cy="260" r="7"/></g>
+    <rect class="label" x="38" y="26" width="372" height="190" rx="10"/>
+    <rect class="stripe" x="38" y="92" width="372" height="100"/>
+    <text id="tape-format" class="big" x="58" y="77" direction="ltr">MP3</text>
+    <text id="tape-status" class="small" x="392" y="72" direction="rtl"></text>
+    <rect class="window" x="96" y="100" width="256" height="84" rx="42"/>
+    <clipPath id="window-clip"><rect x="100" y="104" width="248" height="76" rx="38"/></clipPath>
+    <g clip-path="url(#window-clip)"><circle id="tape-left" class="tape" cx="140" cy="142" r="74"/><circle id="tape-right" class="tape" cx="308" cy="142" r="34"/></g>
+    <g class="reel" style="transform-origin:140px 142px"><circle cx="140" cy="142" r="25"/><path d="M140 122v10M140 152v10M122.700 132l8.700 5M148.600 147l8.700 5M122.700 152l8.700-5M148.600 137l8.700-5"/></g>
+    <g class="reel" style="transform-origin:308px 142px"><circle cx="308" cy="142" r="25"/><path d="M308 122v10M308 152v10M290.700 132l8.700 5M316.600 147l8.700 5M290.700 152l8.700-5M316.600 137l8.700-5"/></g>
+  </svg>
+</header>
+
+<main>
+  <form id="settings">
+    <fieldset id="formats">
+      <legend>جۆری فایلی دەنگی</legend>
+      <div class="format-grid"></div>
+    </fieldset>
+    <fieldset id="qualities">
+      <legend>کوالێتی</legend>
+      <div class="quality-row"></div>
+      <p id="lossless-note" hidden>ئەم جۆرە بێ کەمکردنەوەی کوالێتی پاشەکەوت دەبێت، بۆیە قەبارەی گەورەترە.</p>
+    </fieldset>
+  </form>
+
+  <section id="queue" aria-labelledby="queue-title" hidden>
+    <div class="queue-head">
+      <h2 id="queue-title">فایلەکان</h2>
+      <button type="button" id="clear" class="quiet">هەمووی لاببە</button>
+    </div>
+    <ul id="items"></ul>
+  </section>
+</main>
+
+<div id="bar" hidden>
+  <p id="status"><span id="message" role="status"></span> <span id="percent" dir="ltr" aria-hidden="true"></span></p>
+  <div class="bar-buttons">
+    <button type="button" id="save-all" class="second" hidden>هەمووی پاشەکەوت بکە (ZIP)</button>
+    <button type="button" id="convert" data-running="false"></button>
+  </div>
+</div>
+
+<template id="item-template">
+  <li class="item">
+    <div class="item-head">
+      <div class="item-title"><strong class="name" dir="auto"></strong><span class="meta"></span></div>
+      <button type="button" class="remove quiet" aria-label="لابردن">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </div>
+    <div class="trim">
+      <label>لە کاتی <input class="start" type="text" inputmode="text" dir="ltr" placeholder="0:00" autocomplete="off"></label>
+      <label>تا کاتی <input class="end" type="text" inputmode="text" dir="ltr" placeholder="کۆتایی" autocomplete="off"></label>
+    </div>
+    <progress max="1" hidden></progress>
+    <p class="note" hidden></p>
+    <ul class="results"></ul>
+  </li>
+</template>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

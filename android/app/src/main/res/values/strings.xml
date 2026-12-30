@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ڤیدیۆ بۆ دەنگ</string>
+    <string name="old_webview">Android System WebView لە Play Store نوێ بکەرەوە، پاشان ئەپەکە بکەرەوە.</string>
+    <string name="page_ended">ئەپەکە لە سەرەتاوە دەستی پێکردەوە، چونکە میمۆری مۆبایلەکە بەشی نەکرد. ئەپەکانی تر دابخە و دووبارە هەوڵ بدەرەوە.</string>
+</resources>

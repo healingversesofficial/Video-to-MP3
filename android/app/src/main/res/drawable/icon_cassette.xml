@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The cassette of app/icons/icon.svg, scaled into the part of the icon that every launcher shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.72" android:scaleY="0.72">
+        <path android:fillColor="#2c1b23" android:pathData="M104,132h304a28,28 0,0 1,28 28v192a28,28 0,0 1,-28 28H104a28,28 0,0 1,-28 -28V160a28,28 0,0 1,28 -28z" />
+        <path android:fillColor="#ffd23f" android:pathData="M118,156h276a14,14 0,0 1,14 14v136a14,14 0,0 1,-14 14H118a14,14 0,0 1,-14 -14V170a14,14 0,0 1,14 -14z" />
+        <path android:fillColor="#120a0e" android:pathData="M180,194h152a44,44 0,0 1,0 88H180a44,44 0,0 1,0 -88z" />
+        <path android:fillColor="#fff6ea" android:pathData="M155,238a29,29 0,1 0,58 0a29,29 0,1 0,-58 0zM299,238a29,29 0,1 0,58 0a29,29 0,1 0,-58 0z" />
+        <path android:fillColor="#2c1b23" android:pathData="M174,238a10,10 0,1 0,20 0a10,10 0,1 0,-20 0zM318,238a10,10 0,1 0,20 0a10,10 0,1 0,-20 0z" />
+        <path android:fillColor="#6b4a56" android:pathData="M166,380l14,-36h152l14,36z" />
+    </group>
+</vector>

@@ -11,6 +11,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const APP = 'io.github.healingversesofficial.videotomp3';
 const APK = 'android/app/build/outputs/apk/release/app-release.apk';
 const NAME = 'گەشت';
+// The whole name: the picker also has a preview button that mentions it.
+const VIDEO = new RegExp(`^${NAME}(\\.mp4)?$`);
 
 const run = (command, args, options) => execFileSync(command, args, { timeout: 120_000, maxBuffer: 64 << 20, ...options });
 const adb = (...args) => run('adb', args, { encoding: 'utf8' }).trim();
@@ -55,12 +57,18 @@ async function inPage(expression) {
   }
 }
 
-/** Finds something on Android's own screens by its text or description. */
-function find(pattern) {
+/** What is on the screen: every element's attributes, with its text and description. */
+function elements() {
   adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
   const xml = adb('exec-out', 'cat', '/sdcard/ui.xml');
-  for (const [node] of xml.matchAll(/<node [^>]*>/g)) {
-    const label = [/ text="([^"]*)"/, / content-desc="([^"]*)"/].map((re) => node.match(re)?.[1] ?? '');
+  return [...xml.matchAll(/<node [^>]*>/g)].map(([node]) => ({
+    node, label: [/ text="([^"]*)"/, / content-desc="([^"]*)"/].map((re) => node.match(re)?.[1] ?? ''),
+  }));
+}
+
+/** Finds something on Android's own screens by its text or description. */
+function find(pattern) {
+  for (const { node, label } of elements()) {
     if (!label.some((text) => pattern.test(text)) || / enabled="false"/.test(node)) continue;
     const [left, top, right, bottom] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).slice(1).map(Number);
     return [(left + right) >> 1, (top + bottom) >> 1];
@@ -92,12 +100,12 @@ async function main() {
 
   await inPage(`document.querySelector('#files').click()`);
   await until('the file picker', () => /documentsui/i.test(foreground()));
-  if (!await until('the video in Recent', () => find(new RegExp(NAME)), 15).catch(() => null)) {
+  if (!await until('the video in Recent', () => find(VIDEO), 15).catch(() => null)) {
     await tap('the list of places', /^Show roots$/);
     await tap('Downloads', /^Downloads$/);
   }
   screenshot('picker');
-  await tap('the video', new RegExp(NAME));
+  await tap('the video', VIDEO);
   await until('the video in the list', () => inPage(`document.querySelectorAll('#items > li').length === 1`));
   await sleep(1000);
   await inPage(`document.querySelector('#convert').click()`);
@@ -173,6 +181,7 @@ try {
   console.error(error);
   quietly(() => screenshot('failed'));
   console.error(quietly(foreground));
-  console.error(quietly(() => adb('logcat', '-d')).split('\n').filter((line) => /chromium|AndroidRuntime|videotomp3/.test(line)).slice(-60).join('\n'));
+  console.error('On the screen:', quietly(() => elements().map(({ label }) => label.filter(Boolean).join(' / ')).filter(Boolean).join('\n')));
+  console.error(quietly(() => adb('logcat', '-d')).split('\n').filter((line) => /chromium|FATAL|AndroidRuntime: \s*(at|java|Caused)/.test(line)).slice(-30).join('\n'));
   process.exitCode = 1;
 }

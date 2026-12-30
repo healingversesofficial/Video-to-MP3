@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -17,18 +18,26 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Shows the website packed into the app, and gives it a file picker. */
 public class MainActivity extends Activity {
     private static final int PICK_FILES = 1;
     static final int SAVE_FILE = 2;
 
+    /** The page was lost with its files, and the person has not been told yet. */
+    private static boolean pageLost;
+
     private WebView web;
+    private View top;
+    private View bottom;
     private FileBridge files;
     private ValueCallback<Uri[]> picking;
 
@@ -36,8 +45,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        // The engine needs WebAssembly SIMD, which came with version 91.
-        if (webViewVersion() < 91) {
+        // The page needs AbortSignal.throwIfAborted, which came with version 100.
+        if (webViewVersion() < 100) {
             Toast.makeText(this, R.string.old_webview, Toast.LENGTH_LONG).show();
             finish();
             return;
@@ -62,10 +71,11 @@ public class MainActivity extends Activity {
             }
 
             // Android ends the page's process when memory runs out. Without this
-            // the whole app would close; instead it starts afresh and says why.
+            // the whole app would close; instead it starts afresh. The message
+            // waits for onResume, as Android drops those from the background.
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                Toast.makeText(MainActivity.this, R.string.page_ended, Toast.LENGTH_LONG).show();
+                pageLost = true;
                 recreate();
                 return true;
             }
@@ -78,7 +88,9 @@ public class MainActivity extends Activity {
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("*/*")
-                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"video/*", "audio/*"})
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"video/*", "audio/*",
+                                // What Android calls .rmvb and types it does not know, such as .vob.
+                                "application/vnd.rn-realmedia", "application/vnd.rn-realmedia-vbr", "application/octet-stream"})
                         .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try {
                     startActivityForResult(intent, PICK_FILES);
@@ -91,10 +103,9 @@ public class MainActivity extends Activity {
         });
 
         // Coloured strips behind the system bars, with the page between them.
-        View top = new View(this);
-        View bottom = new View(this);
-        top.setBackgroundResource(R.color.band);
-        bottom.setBackgroundResource(R.color.dark);
+        top = new View(this);
+        bottom = new View(this);
+        colourStrips();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.addView(top, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0));
@@ -127,15 +138,37 @@ public class MainActivity extends Activity {
         moveTaskToBack(true);
     }
 
+    private void colourStrips() {
+        top.setBackgroundColor(getColor(R.color.band));
+        bottom.setBackgroundColor(getColor(R.color.dark));
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (web == null) return;
+        // The WebView reads light or dark from the theme.
+        getTheme().applyStyle(R.style.App, true);
+        colourStrips();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pageLost && web != null) Toast.makeText(this, R.string.page_ended, Toast.LENGTH_LONG).show();
+        pageLost = false;
+    }
+
     private static void setHeight(View view, int height) {
         view.getLayoutParams().height = height;
         view.requestLayout();
     }
 
-    private static int webViewVersion() {
+    /** The Chromium version. The package's own version is no use: Huawei numbers its WebView differently. */
+    private int webViewVersion() {
         try {
-            String name = WebView.getCurrentWebViewPackage().versionName;
-            return Integer.parseInt(name.substring(0, name.indexOf('.')));
+            Matcher version = Pattern.compile("Chrome/(\\d+)").matcher(WebSettings.getDefaultUserAgent(this));
+            return version.find() ? Integer.parseInt(version.group(1)) : 0;
         } catch (RuntimeException e) {
             return 0; // no WebView installed, or it is switched off
         }
@@ -143,11 +176,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
-        if (request == PICK_FILES && picking != null) {
-            picking.onReceiveValue(result == RESULT_OK && data != null ? pickedFiles(data) : null);
+        // The page that asked can be gone by now, if memory ran out behind Android's screen.
+        boolean chosen = result == RESULT_OK && data != null;
+        if (request == PICK_FILES) {
+            if (picking != null) picking.onReceiveValue(chosen ? pickedFiles(data) : null);
+            else if (chosen) pageLost = true;
             picking = null;
         } else if (request == SAVE_FILE && files != null) {
-            files.onPlaceChosen(result == RESULT_OK && data != null ? data.getData() : null);
+            if (!files.onPlaceChosen(chosen ? data.getData() : null) && chosen) pageLost = true;
         }
     }
 
@@ -161,7 +197,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (web != null) web.destroy();
+        if (web != null) {
+            web.destroy();
+            files.end(false); // removes a file the page was still writing
+        }
         super.onDestroy();
     }
 }

@@ -4,8 +4,10 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -16,6 +18,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Lets the page save and share finished files. For one file the page calls
@@ -23,11 +26,15 @@ import java.io.OutputStream;
  * with {@link #write}, and calls {@link #end}. See app/js/save.js.
  */
 final class FileBridge {
+    private static final long DAY = 24 * 60 * 60 * 1000L;
+
     private final Activity activity;
     private final WebView web;
-    private volatile OutputStream out;
-    private volatile Uri target;
-    private volatile File shared;
+    // The page calls from its own thread, Android's screens answer on the main one.
+    private OutputStream out;
+    private Uri target;
+    private File shared;
+    private boolean askedForPlace;
 
     FileBridge(Activity activity, WebView web) {
         this.activity = activity;
@@ -42,18 +49,41 @@ final class FileBridge {
         });
     }
 
-    private void beginSharing(String name) {
-        File folder = new File(activity.getCacheDir(), "shared");
-        File[] old = folder.listFiles();
-        if (old != null) for (File file : old) file.delete();
+    private synchronized void beginSharing(String name) {
+        File all = new File(activity.getCacheDir(), "shared");
+        long now = System.currentTimeMillis();
+        // Another app may still be reading a recent one.
+        deleteOlder(all, now - DAY);
+        File folder = new File(all, String.valueOf(now));
         folder.mkdirs();
+        File file = new File(folder, fitting(new File(name).getName()));
         try {
-            shared = new File(folder, new File(name).getName());
-            out = new FileOutputStream(shared);
+            out = new FileOutputStream(file);
+            shared = file;
             tellPage("ready");
         } catch (IOException e) {
             tellPage("failed");
         }
+    }
+
+    private static void deleteOlder(File folder, long time) {
+        File[] files = folder.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isDirectory()) deleteOlder(file, time);
+            if (file.lastModified() < time) file.delete(); // a folder goes only once it is empty
+        }
+    }
+
+    /** Shortens a name to the 255 bytes a file name can have, keeping its extension. */
+    private static String fitting(String name) {
+        int dot = Math.max(name.lastIndexOf('.'), 0);
+        String base = name.substring(0, dot);
+        String ext = name.substring(dot);
+        while (!base.isEmpty() && (base + ext).getBytes(StandardCharsets.UTF_8).length > 255) {
+            base = base.substring(0, base.offsetByCodePoints(base.length(), -1));
+        }
+        return base + ext;
     }
 
     private void askForPlace(String name) {
@@ -63,6 +93,7 @@ final class FileBridge {
                 .putExtra(Intent.EXTRA_TITLE, name);
         try {
             activity.startActivityForResult(intent, MainActivity.SAVE_FILE);
+            askedForPlace = true;
         } catch (ActivityNotFoundException e) {
             tellPage("failed");
         }
@@ -75,22 +106,51 @@ final class FileBridge {
         return type != null ? type : "application/octet-stream";
     }
 
-    void onPlaceChosen(Uri uri) {
+    /** Returns false when this page never asked: the one that did is gone, with its file. */
+    synchronized boolean onPlaceChosen(Uri uri) {
+        boolean asked = askedForPlace;
+        askedForPlace = false;
         if (uri == null) {
             tellPage("declined");
-            return;
+            return asked;
         }
-        try {
-            target = uri;
-            out = activity.getContentResolver().openOutputStream(uri, "wt");
-            tellPage(out != null ? "ready" : "failed");
-        } catch (IOException | RuntimeException e) {
+        if (asked) {
+            try {
+                out = activity.getContentResolver().openOutputStream(uri, "wt");
+            } catch (IOException | RuntimeException e) {
+                out = null;
+            }
+            if (out != null) {
+                target = uri;
+                tellPage("ready");
+                return true;
+            }
             tellPage("failed");
+        }
+        // Android has already made an empty file there. One with contents is the person's own.
+        if (isEmpty(uri)) delete(uri);
+        return asked;
+    }
+
+    private boolean isEmpty(Uri uri) {
+        String[] size = {OpenableColumns.SIZE};
+        try (Cursor row = activity.getContentResolver().query(uri, size, null, null, null)) {
+            return row != null && row.moveToFirst() && !row.isNull(0) && row.getLong(0) == 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void delete(Uri uri) {
+        try {
+            DocumentsContract.deleteDocument(activity.getContentResolver(), uri);
+        } catch (IOException | RuntimeException e) {
+            // The storage does not allow deleting; the person is still told of the failure.
         }
     }
 
     @JavascriptInterface
-    public boolean write(String base64) {
+    public synchronized boolean write(String base64) {
         try {
             out.write(Base64.decode(base64, Base64.DEFAULT));
             return true;
@@ -101,7 +161,7 @@ final class FileBridge {
 
     /** Finishes the file, or removes it when the page could not send all of it. */
     @JavascriptInterface
-    public boolean end(boolean complete) {
+    public synchronized boolean end(boolean complete) {
         boolean ok = complete;
         try {
             out.close();
@@ -117,11 +177,7 @@ final class FileBridge {
             if (ok) activity.runOnUiThread(() -> share(file));
             else file.delete();
         } else if (!ok && place != null) {
-            try {
-                DocumentsContract.deleteDocument(activity.getContentResolver(), place);
-            } catch (IOException | RuntimeException e) {
-                // The storage does not allow deleting; the page still reports the failure.
-            }
+            delete(place);
         }
         return ok;
     }

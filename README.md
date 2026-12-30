@@ -29,7 +29,7 @@ npm install && npm run build
 cd android && ./gradlew assembleRelease   # app/build/outputs/apk/release/
 ```
 
-پێویستی بە JDK 17 یان نوێتر و Android SDK هەیە. بۆ واژۆکردنی APKەکە، فایلی `android/keystore.properties` دروست بکە (`storeFile`، `storePassword`، `keyAlias`، `keyPassword`). کلیلەکە و ئەم فایلە هەرگیز مەخە ناو ڕیپۆکە، و کۆپییەکیان بپارێزە: بەبێ هەمان کلیل ناتوانرێت ئەپە دامەزراوەکە نوێ بکرێتەوە.
+پێویستی بە JDK 17 تا 24 (باشترینیان 21) و Android SDK هەیە. بۆ واژۆکردنی APKەکە، فایلی `android/keystore.properties` دروست بکە (`storeFile`، `storePassword`، `keyAlias`، `keyPassword`). کلیلەکە و ئەم فایلە هەرگیز مەخە ناو ڕیپۆکە، و کۆپییەکیان بپارێزە: بەبێ هەمان کلیل ناتوانرێت ئەپە دامەزراوەکە نوێ بکرێتەوە.
 
 ## For developers
 

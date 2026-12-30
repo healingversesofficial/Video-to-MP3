@@ -80,6 +80,7 @@ async function main() {
   run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=10:duration=20', '-f', 'lavfi', '-i', 'sine=duration=20',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', sample]);
   adb('install', '-r', APK);
+  adb('shell', `rm -f /sdcard/Download/${NAME}*`);
   adb('push', sample, `/sdcard/Download/${NAME}.mp4`);
   adb('shell', `content call --uri content://media --method scan_volume --arg external_primary`);
   adb('logcat', '-c');
@@ -119,7 +120,8 @@ async function main() {
   console.log('ok - saves a whole MP3');
 
   await until('the app again', () => foreground().includes(APP));
-  await until('the save to finish', () => inPage(`!document.querySelector('.share').disabled`));
+  await until('the save to finish', () => inPage(`!document.querySelector('.save').disabled`));
+  assert.equal(await inPage(`document.querySelector('#message').textContent`), '');
   await inPage(`document.querySelector('.share').click()`);
   await until('the share screen', () => /chooser|resolver/i.test(foreground()));
   await sleep(2000);
@@ -135,13 +137,32 @@ async function main() {
   assert.ok(await inPage(`!!document.querySelector('.save')`), 'Back lost the finished file');
   console.log('ok - Back keeps finished files');
 
+  // Changes that would restart an app that does not handle them.
+  adb('shell', 'settings put secure font_weight_adjustment 300');
+  adb('shell', 'cmd uimode night yes');
+  await until('dark colours', () => inPage(`matchMedia('(prefers-color-scheme: dark)').matches`));
+  await sleep(3000);
+  assert.ok(await inPage(`!!document.querySelector('.save')`), 'a settings change lost the finished file');
+  screenshot('dark');
+  console.log('ok - settings changes keep finished files');
+
+  // A save screen answered after the page that asked is gone.
+  adb('shell', `rm -f /sdcard/Download/${NAME}.mp3`);
+  await inPage(`document.querySelector('.save').click()`);
+  await until('the save screen', () => /documentsui/i.test(foreground()));
+
   // What Android does to the page when memory runs out.
   const before = adb('shell', 'pidof', APP);
   adb('root');
   await until('adb as root', () => adb('shell', 'id', '-u') === '0');
   adb('shell', `kill -9 $(ps -A -o PID,NAME | grep webview:sandboxed | awk '{print $1}')`);
+  await sleep(3000);
+  await tap('Save', /^save$/i);
+  await until('the app again', () => foreground().includes(APP));
   await until('a fresh page', () => inPage(`document.querySelectorAll('.option').length > 5 && !document.querySelector('.save')`), 90);
   assert.equal(adb('shell', 'pidof', APP), before, 'the app closed');
+  await sleep(2000);
+  assert.equal(adb('shell', `ls /sdcard/Download | grep -c '${NAME}.*mp3' || true`), '0', 'left an empty file behind');
   console.log('ok - survives losing its page process');
   screenshot('after-restart');
 }

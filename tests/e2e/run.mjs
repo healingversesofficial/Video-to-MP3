@@ -169,6 +169,48 @@ const steps = {
     await context.close();
   },
 
+  async 'Android app saves and shares whole files'() {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    // Stands in for FileBridge.java and follows the same order of calls.
+    await context.addInitScript(() => {
+      const calls = window.calls = [];
+      let parts;
+      window.AndroidApp = {
+        begin: (name, share) => {
+          parts = [];
+          calls.push({ name, share });
+          setTimeout(() => window.onAndroidFile(window.decline ? 'declined' : 'ready'), 50);
+        },
+        write: (text) => { parts.push(atob(text)); return !window.full; },
+        end: (complete) => { Object.assign(calls.at(-1), { complete, bytes: parts.join('').length }); return complete; },
+        keepAwake: (on) => calls.push({ awake: on }),
+      };
+    });
+    const page = await context.newPage();
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.goto(origin);
+    await page.locator('#format-wav').check();
+    await add(page, 'ئاهەنگی نەورۆز.webm');
+    await press(page);
+    await idle(page);
+    await page.click('.save');
+    await page.click('.share');
+    await page.waitForFunction(() => window.calls.filter((c) => c.complete).length === 2);
+    const calls = await page.evaluate(() => window.calls);
+    assert.deepEqual(calls.slice(0, 2), [{ awake: true }, { awake: false }]);
+    // 20 s of 48 kHz 16-bit mono, plus the header.
+    for (const call of calls.slice(2)) assert.ok(call.name === 'ئاهەنگی نەورۆز.wav' && Math.abs(call.bytes - 1_920_000) < 10_000, JSON.stringify(call));
+    assert.deepEqual(calls.slice(2).map((c) => c.share), [false, true]);
+
+    await page.evaluate(() => { window.full = true; });
+    await page.click('.save');
+    await page.waitForFunction(() => document.querySelector('#message').textContent.includes('نەکرا'));
+    await page.evaluate(() => { window.decline = true; });
+    await page.click('.save');
+    await page.waitForFunction(() => document.querySelector('#message').textContent === '' && !document.querySelector('.save').disabled);
+    await context.close();
+  },
+
   async 'phone and dark layouts fit'() {
     const { context, page } = await open({ viewport: { width: 360, height: 740 }, colorScheme: 'dark', hasTouch: true, isMobile: true });
     await shot(page, 'phone-start');

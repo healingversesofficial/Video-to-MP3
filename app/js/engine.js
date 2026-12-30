@@ -14,7 +14,7 @@ export class ConvertError extends Error {
 // worker, because on a first visit the engine can start to download before the
 // service worker is in charge. The name must match ENGINE_CACHE in sw.js.
 async function keepForOffline(version, files) {
-  if (!navigator.serviceWorker || !globalThis.caches || window.claude) return;
+  if (!navigator.serviceWorker || !globalThis.caches || window.claude || window.AndroidApp) return;
   const scope = new URL('../', import.meta.url).href;
   const cache = await caches.open(`video-to-audio ${scope} engine-${version}`);
   for (const { url, blob } of files) {

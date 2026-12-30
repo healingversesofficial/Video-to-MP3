@@ -18,7 +18,18 @@ npm start        # http://localhost:8080
 
 ## بڵاوکردنەوە
 
-`npm run build` هەموو ئەپەکە دەخاتە `dist/`. ئەو فۆڵدەرە لەسەر هەر هۆستێکی ستاتیک دابنێ (GitHub Pages، Cloudflare Pages، Netlify). بۆ دامەزراندن وەک ئەپ و کارکردن بەبێ ئینتەرنێت، دەبێت ناونیشانەکە `https` بێت.
+هەر گۆڕانکارییەک بگاتە برانچی `main`، خۆکارانە لەسەر GitHub Pages بڵاو دەبێتەوە: <https://healingversesofficial.github.io/Video-to-MP3/>. تەنها یەک جار پێویستە لە Settings ← Pages ← Source، «GitHub Actions» هەڵبژێردرێت.
+
+دەتوانیت فۆڵدەری `dist/` (بەرهەمی `npm run build`) لەسەر هەر هۆستێکی ستاتیکی تریش دابنێیت. بۆ دامەزراندن وەک ئەپ و کارکردن بەبێ ئینتەرنێت، دەبێت ناونیشانەکە `https` بێت.
+
+## ئەپی ئەندرۆید (APK)
+
+```sh
+npm install && npm run build
+cd android && ./gradlew assembleRelease   # app/build/outputs/apk/release/
+```
+
+پێویستی بە JDK 17 یان نوێتر و Android SDK هەیە. بۆ واژۆکردنی APKەکە، فایلی `android/keystore.properties` دروست بکە (`storeFile`، `storePassword`، `keyAlias`، `keyPassword`). کلیلەکە و ئەم فایلە هەرگیز مەخە ناو ڕیپۆکە، و کۆپییەکیان بپارێزە: بەبێ هەمان کلیل ناتوانرێت ئەپە دامەزراوەکە نوێ بکرێتەوە.
 
 ## For developers
 
@@ -30,6 +41,7 @@ A static site with no framework or bundler. Conversion is FFmpeg compiled to Web
 | `app/js/worker.js`, `file-bridge.js` | Run one conversion, reading the video from disk in windows |
 | `app/js/engine.js` | Downloads the engine once and starts a worker per file |
 | `app/js/main.js` | The page: file list, queue, saving, all visible text |
+| `android/` | The same site packed into an Android app with no internet permission; raise `versionCode` for each release |
 | `scripts/build.mjs` | Copies the app, engine and fonts into `dist/` |
 
 `npm test` converts real samples to every format and needs `ffmpeg`, `ffprobe` and `python3`. `npm run test:e2e` drives the built app in Chromium and also needs Playwright.

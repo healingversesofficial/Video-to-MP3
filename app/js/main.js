@@ -1,7 +1,7 @@
 import { FORMATS, QUALITIES, kbpsFor, outputName } from './formats.js';
 import { parseTime, formatTime, formatSize } from './time.js';
 import { loadEngine, convert } from './engine.js';
-import { saveFile, saveAll, canShare, inClaude } from './save.js';
+import { saveFile, saveAll, canShare, shareFile, inClaude, android } from './save.js';
 
 const QUALITY_NAMES = { normal: 'ئاسایی', good: 'باش', high: 'زۆر باش', best: 'بەرزترین' };
 
@@ -209,6 +209,10 @@ function pendingItems() {
 // Keeps a phone from locking during a long run. The browser drops the lock
 // whenever the page is hidden, so it is asked for again on return.
 function keepAwake() {
+  if (android) {
+    android.keepAwake(true);
+    return () => android.keepAwake(false);
+  }
   let lock = null;
   let over = false;
   const request = async () => {
@@ -256,7 +260,7 @@ async function run() {
         mime: format.mime,
         signal: item.abort.signal,
         onEngineProgress: (p) => {
-          if (p < 1) setMessage('بزوێنەرەکە ئامادە دەکرێت، تەنها بۆ جاری یەکەم', `${Math.floor(p * 100)}%`);
+          if (p < 1) setMessage(android ? 'بزوێنەرەکە ئامادە دەکرێت' : 'بزوێنەرەکە ئامادە دەکرێت، تەنها بۆ جاری یەکەم', `${Math.floor(p * 100)}%`);
           else setMessage(`دەگۆڕدرێت${position}`);
         },
         onProgress: (p) => {
@@ -347,9 +351,7 @@ function addResult(item, blob, duration, incomplete) {
   const file = new File([blob], name, { type: mime });
   if (canShare(file)) {
     const share = button('share', 'ناردن');
-    share.addEventListener('click', () => navigator.share({ files: [file] }).then(() => { result.saved = true; }, (error) => {
-      if (error.name !== 'AbortError') setMessage('ناردنەکە سەرکەوتوو نەبوو. پاشەکەوتی بکە.');
-    }));
+    share.addEventListener('click', () => withSaving(share, [result], () => shareFile(file), 'ناردنەکە سەرکەوتوو نەبوو. پاشەکەوتی بکە.'));
     buttons.append(share);
   }
   const save = button('save', 'پاشەکەوتکردن');
@@ -364,7 +366,7 @@ function button(className, text) {
   return Object.assign(document.createElement('button'), { type: 'button', className, textContent: text });
 }
 
-async function withSaving(control, results, action) {
+async function withSaving(control, results, action, failure = 'پاشەکەوت نەکرا. دووبارە هەوڵ بدەرەوە.') {
   control.disabled = true;
   if (!running) setMessage('');
   try {
@@ -373,7 +375,7 @@ async function withSaving(control, results, action) {
     console.error(error);
     if (error instanceof RangeError) setMessage('فایلەکان پێکەوە زۆر گەورەن. یەک بە یەک پاشەکەوتیان بکە.');
     else if (error.code === 'unavailable') setMessage('لەم پەڕەیەدا پاشەکەوتکردن کار ناکات.');
-    else setMessage('پاشەکەوت نەکرا. دووبارە هەوڵ بدەرەوە.');
+    else setMessage(failure);
   } finally {
     control.disabled = false;
   }
@@ -465,6 +467,6 @@ barSize.observe($('bar'));
 
 render();
 
-if (!inClaude && 'serviceWorker' in navigator) {
+if (!inClaude && !android && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).catch((error) => console.warn('offline use is unavailable:', error));
 }

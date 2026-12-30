@@ -5,12 +5,14 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -41,6 +43,7 @@ public class MainActivity extends Activity {
             return;
         }
 
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web = new WebView(this);
         files = new FileBridge(this, web);
         web.getSettings().setJavaScriptEnabled(true);
@@ -56,6 +59,15 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !SiteFiles.HOST.equals(request.getUrl().getHost());
+            }
+
+            // Android ends the page's process when memory runs out. Without this
+            // the whole app would close; instead it starts afresh and says why.
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                Toast.makeText(MainActivity.this, R.string.page_ended, Toast.LENGTH_LONG).show();
+                recreate();
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
